@@ -8,6 +8,7 @@ public class PlayerController : MonoBehaviour
     void Start()
     {
         rb = GetComponent<Rigidbody2D>();
+        Camera.main.orthographicSize = 6f;
     }
 
     // Update is called once per frame
