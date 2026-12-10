@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 public class DungeonGenerator : MonoBehaviour
 {
@@ -14,8 +15,16 @@ public class DungeonGenerator : MonoBehaviour
     [Header("복도")]
     [SerializeField, Min(0)] private int corridorLength = 4;
 
+    [Header("적 배치")]
+    [SerializeField] private List<GameObject> enemyPrefabs = new();
+    [Tooltip("방마다 1마리부터 이 값까지 무작위로 배치합니다. 0이면 배치하지 않습니다.")]
+    [SerializeField, Min(0), FormerlySerializedAs("maxEnemiesPerRoom")] private int enemiesPerRoom = 3;
+
     [Header("플레이어")]
     [SerializeField] private Transform player;
+
+    [Header("방 진입 감지")]
+    [SerializeField] private bool logRoomChanges = true;
 
     [Header("방 카메라")]
     [SerializeField] private Camera roomCamera;
@@ -24,7 +33,13 @@ public class DungeonGenerator : MonoBehaviour
 
     private Dictionary<Vector2Int, DungeonRoom> rooms = new();
 
+    public DungeonRoom CurrentRoom { get; private set; }
+    public event System.Action<DungeonRoom> RoomEntered;
+    public event System.Action<DungeonRoom> RoomExited;
+
     private Vector2Int cameraRoomPosition;
+    private CameraManager cameraManager;
+    private Vector3 cameraFollowPosition;
     private Vector3 cameraVelocity;
 
     private int RoomStepX => roomWidth + corridorLength;
@@ -49,6 +64,7 @@ public class DungeonGenerator : MonoBehaviour
         GeneratePositions();
         CreateRooms();
         ConnectRooms();
+        PlaceEnemies();
         SetPlayerPosition();
         SetUpCamera();
     }
@@ -158,6 +174,23 @@ public class DungeonGenerator : MonoBehaviour
         }
     }
 
+    private void PlaceEnemies()
+    {
+        if (enemiesPerRoom <= 0)
+            return;
+
+        List<GameObject> availablePrefabs = enemyPrefabs.FindAll(prefab => prefab != null);
+        if (availablePrefabs.Count == 0)
+            return;
+
+        PlayerController playerController = player != null ? player.GetComponent<PlayerController>() : null;
+        foreach (var entry in rooms)
+        {
+            if (entry.Key != Vector2Int.zero)
+                entry.Value.PlaceEnemies(availablePrefabs, enemiesPerRoom, playerController);
+        }
+    }
+
     private void CreateCorridor(DungeonRoom room, Vector2Int position, bool horizontal)
     {
         int wallLength = horizontal ? roomHeight : roomWidth;
@@ -195,29 +228,78 @@ public class DungeonGenerator : MonoBehaviour
         if (roomCamera == null)
             return;
 
+        cameraManager = roomCamera.GetComponent<CameraManager>();
+        if (cameraManager == null)
+        {
+            float fitHeight = (roomHeight + 1f) / 2f;
+            float fitWidth = (roomWidth + 1f) / (2f * roomCamera.aspect);
+            roomCamera.orthographicSize = Mathf.Max(roomCamera.orthographicSize, fitHeight, fitWidth);
+        }
+
         cameraRoomPosition = Vector2Int.zero;
-        // 방의 가로와 세로가 모두 보이고, 바깥에 반 칸씩 여백을 둔다.
-        float fitHeight = (roomHeight + 1f) / 2f;
-        float fitWidth = (roomWidth + 1f) / (2f * roomCamera.aspect);
-        roomCamera.orthographicSize = Mathf.Max(roomCamera.orthographicSize, fitHeight, fitWidth);
-        roomCamera.transform.position = GetRoomCameraPosition(cameraRoomPosition);
+        SetCameraPosition(GetRoomCameraPosition(cameraRoomPosition));
     }
 
     private void LateUpdate()
     {
-        if (roomCamera == null || player == null || rooms.Count == 0)
+        if (player == null || rooms.Count == 0)
+        {
+            SetCurrentRoom(null);
             return;
+        }
 
         Vector3 position = player.position - transform.position;
         Vector2Int closestRoom = new Vector2Int(
             Mathf.RoundToInt((position.x - (roomWidth % 2) * 0.5f) / RoomStepX),
             Mathf.RoundToInt((position.y - (roomHeight % 2) * 0.5f) / RoomStepY)
         );
+
+        // 카메라는 복도에서도 움직이지만 진입은 방 안쪽에 들어갔을 때만 감지한다.
+        DungeonRoom enteredRoom = rooms.TryGetValue(closestRoom, out DungeonRoom nearbyRoom)
+            && nearbyRoom.ContainsInterior(player.position) ? nearbyRoom : null;
+        SetCurrentRoom(enteredRoom);
+
+        if (roomCamera == null)
+            return;
+
         if (rooms.ContainsKey(closestRoom))
             cameraRoomPosition = closestRoom;
 
-        roomCamera.transform.position = Vector3.SmoothDamp(
-            roomCamera.transform.position, GetCameraTarget(), ref cameraVelocity, 0.16f);
+        Vector3 nextPosition = Vector3.SmoothDamp(
+            cameraFollowPosition, GetCameraTarget(), ref cameraVelocity, 0.16f);
+        SetCameraPosition(nextPosition);
+    }
+
+    private void SetCurrentRoom(DungeonRoom nextRoom)
+    {
+        if (CurrentRoom == nextRoom)
+            return;
+
+        DungeonRoom previousRoom = CurrentRoom;
+        CurrentRoom = nextRoom;
+
+        if (previousRoom != null)
+        {
+            if (logRoomChanges)
+                Debug.Log($"방 이탈 · {previousRoom.name}", this);
+            RoomExited?.Invoke(previousRoom);
+        }
+
+        if (nextRoom != null)
+        {
+            if (logRoomChanges)
+                Debug.Log($"방 진입 · {nextRoom.name}", this);
+            RoomEntered?.Invoke(nextRoom);
+        }
+    }
+
+    private void SetCameraPosition(Vector3 position)
+    {
+        cameraFollowPosition = position;
+        if (cameraManager != null)
+            cameraManager.SetBasePosition(position);
+        else
+            roomCamera.transform.position = position;
     }
 
     private Vector3 GetCameraTarget()

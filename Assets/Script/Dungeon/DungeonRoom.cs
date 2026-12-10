@@ -241,6 +241,51 @@ public class DungeonRoom : MonoBehaviour
         return (wallLength - GetDoorWidth(wallLength)) / 2 - wallLength / 2;
     }
 
+    public bool ContainsInterior(Vector3 worldPosition)
+    {
+        // 벽과 출입구가 놓인 테두리 한 칸을 제외한다.
+        Vector3Int cell = floorTilemap.WorldToCell(worldPosition);
+        Vector3Int min = GetTilePosition(1, 1);
+        Vector3Int max = GetTilePosition(width - 1, height - 1);
+        return cell.x >= min.x && cell.x < max.x
+            && cell.y >= min.y && cell.y < max.y;
+    }
+
+    public void PlaceEnemies(IReadOnlyList<GameObject> enemyPrefabs, int enemiesPerRoom, PlayerController player = null)
+    {
+        // 좁은 방에서도 벽을 피하고, 여유가 있으면 출입구에서 한 칸 더 띄운다.
+        int marginX = width >= 5 ? 2 : 1;
+        int marginY = height >= 5 ? 2 : 1;
+        List<Vector3Int> freeCells = new();
+        for (int x = marginX; x < width - marginX; x++)
+        {
+            for (int y = marginY; y < height - marginY; y++)
+            {
+                Vector3Int cell = GetTilePosition(x, y);
+                if (floorTilemap.HasTile(cell))
+                    freeCells.Add(cell);
+            }
+        }
+
+        int limit = Mathf.Min(enemiesPerRoom, freeCells.Count);
+        if (limit <= 0)
+            return;
+
+        int count = Random.Range(1, limit + 1);
+
+        // 몬스터 종류는 매번 뽑고, 사용한 칸은 목록에서 뺀다.
+        for (int i = 0; i < count; i++)
+        {
+            int index = Random.Range(0, freeCells.Count);
+            GameObject enemyPrefab = enemyPrefabs[Random.Range(0, enemyPrefabs.Count)];
+            Vector3 position = floorTilemap.GetCellCenterWorld(freeCells[index]);
+            GameObject spawnedEnemy = Instantiate(enemyPrefab, position, Quaternion.identity, transform);
+            if (spawnedEnemy.TryGetComponent(out Enemy enemy))
+                enemy.Initialize(player, this);
+            freeCells.RemoveAt(index);
+        }
+    }
+
     private bool IsDoor(int cell, int wallLength)
     {
         int start = GetDoorStartCell(wallLength);
@@ -273,4 +318,3 @@ public class DungeonRoom : MonoBehaviour
             Destroy(tile);
     }
 }
- 

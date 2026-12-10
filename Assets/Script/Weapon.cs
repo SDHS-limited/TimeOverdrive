@@ -10,9 +10,18 @@ public class Weapon : MonoBehaviour
     
     [SerializeField] private Vector2 gripPoint = new Vector2(0.2f, 0.375f);
     [SerializeField] private GameObject projectilePrefab;     // 발사체 프리팹
+    [SerializeField] private CameraManager cameraManager;
+
+    [Header("발사 설정")]
+    [SerializeField, Min(0f)] private float fireInterval = 0.18f;
 
     private Vector3 handLocalPosition;
-    private Collider2D[] shooterColliders;
+    private Collider2D[] shooterColliders;  
+    private float nextShotTime;
+
+    private Vector3 HandPosition => transform.parent != null
+        ? transform.parent.TransformPoint(handLocalPosition)
+        : handLocalPosition;
 
     private void Awake()
     {
@@ -35,9 +44,7 @@ public class Weapon : MonoBehaviour
 
     private void AimAt(Vector3 mousePos)
     {
-        Vector3 handPosition = transform.parent != null
-            ? transform.parent.TransformPoint(handLocalPosition)
-            : handLocalPosition;
+        Vector3 handPosition = HandPosition;
 
         // 1. 손에서 마우스까지 조준 방향 계산
         Vector2 direction = (mousePos - handPosition).normalized;
@@ -71,8 +78,15 @@ public class Weapon : MonoBehaviour
 
     private void Shoot(Vector3 mousePos)
     {
+        if (Time.time < nextShotTime)
+            return;
+
         // firePoint가 설정되어 있으면 총구 위치, 없으면 총 중심에서 발사
         Vector3 spawnPos = firePoint != null ? firePoint.position : gunTransform.position;
+
+        // 총구가 벽을 넘어가 있어도 벽 너머에서 탄환이 생기지 않게 한다.
+        if (Projectile.HasWallBetween(HandPosition, spawnPos))
+            return;
 
         // 이번 프레임에 이동한 총구에서 마우스를 향해 발사한다.
         Vector2 shootDir = (mousePos - spawnPos).normalized;
@@ -80,6 +94,10 @@ public class Weapon : MonoBehaviour
         Quaternion shootRotation = Quaternion.Euler(0f, 0f, shootAngle);
 
         GameObject projectile = Instantiate(projectilePrefab, spawnPos, shootRotation);
+        nextShotTime = Time.time + fireInterval;
+        if (cameraManager != null)
+            cameraManager.Shake();
+
         if (shooterColliders == null)
             return;
 
