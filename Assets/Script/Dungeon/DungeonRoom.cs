@@ -35,6 +35,10 @@ public class DungeonRoom : MonoBehaviour
     private Dictionary<Sprite, Tile> floorTiles = new();
     private Dictionary<Sprite, Tile> wallTiles = new();
 
+    private readonly List<Enemy> aliveEnemies = new();
+    public bool IsCleared { get; private set; }
+    public event System.Action<DungeonRoom> RoomCleared;
+
     public void GenerateRoom(
         int roomWidth,
         int roomHeight,
@@ -282,6 +286,7 @@ public class DungeonRoom : MonoBehaviour
             GameObject spawnedEnemy = Instantiate(enemyPrefab, position, Quaternion.identity, transform);
             if (spawnedEnemy.TryGetComponent(out Enemy enemy))
                 enemy.Initialize(player, this);
+                aliveEnemies.Add(enemy);
             freeCells.RemoveAt(index);
         }
     }
@@ -307,7 +312,19 @@ public class DungeonRoom : MonoBehaviour
             0
         );
     }
-
+    // DungeonRoom 클래스 하단(OnDestroy 위 등)에 메서드 추가
+    public void NotifyEnemyDefeated(Enemy enemy)
+    {
+        if (IsCleared)
+            return;
+    
+        aliveEnemies.Remove(enemy);
+        if (aliveEnemies.Count == 0)
+        {
+            IsCleared = true;
+            RoomCleared?.Invoke(this);
+        }
+    }
     // 런타임에 생성한 타일 정리
     private void OnDestroy()
     {

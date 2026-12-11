@@ -36,6 +36,7 @@ public class DungeonGenerator : MonoBehaviour
     public DungeonRoom CurrentRoom { get; private set; }
     public event System.Action<DungeonRoom> RoomEntered;
     public event System.Action<DungeonRoom> RoomExited;
+    public event System.Action<DungeonRoom> RoomCleared;
 
     private Vector2Int cameraRoomPosition;
     private CameraManager cameraManager;
@@ -131,6 +132,7 @@ public class DungeonGenerator : MonoBehaviour
                 $"Room_{position.x}_{position.y}";
 
             rooms.Add(position, room);
+            room.RoomCleared += HandleRoomCleared;
         }
     }
 
@@ -291,6 +293,15 @@ public class DungeonGenerator : MonoBehaviour
                 Debug.Log($"방 진입 · {nextRoom.name}", this);
             RoomEntered?.Invoke(nextRoom);
         }
+        }
+
+    // SetCurrentRoom 근처에 핸들러 추가
+    private void HandleRoomCleared(DungeonRoom room)
+    {
+        if (logRoomChanges)
+            Debug.Log($"방 클리어 · {room.name}", this);
+
+        RoomCleared?.Invoke(room);
     }
 
     private void SetCameraPosition(Vector3 position)

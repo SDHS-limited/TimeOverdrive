@@ -74,6 +74,7 @@ public abstract class Enemy : MonoBehaviour
         CurrentHealth = Mathf.Max(0, CurrentHealth - amount);
         if (CurrentHealth == 0)
         {
+            room?.NotifyEnemyDefeated(this);
             gameObject.SetActive(false);
             Destroy(gameObject);
         }
